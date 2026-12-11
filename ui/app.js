@@ -89,7 +89,7 @@ function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function notesHtml(md) {
   // a small, safe subset of Markdown: headings, bullets, **bold**, `code`; everything escaped first
   const out = []; let list = false;
-  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*([^*\s][^*]*?)\*/g, "<i>$1</i>").replace(/`([^`]+)`/g, "<code>$1</code>");
   for (const raw of (md || "").split(/\r?\n/)) {
     const line = raw.trim();
     const li = line.match(/^[-*]\s+(.*)/);

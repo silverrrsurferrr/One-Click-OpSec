@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+native/*.dll
+native/*.lib
+native/*.exp
+native/*.obj
+native/*.log

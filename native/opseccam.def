@@ -1,0 +1,9 @@
+LIBRARY opseccam
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE
+    OPSEC_Install
+    OPSEC_Uninstall
+    OPSEC_Version

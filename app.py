@@ -88,7 +88,7 @@ def run_ui():
         def status(self, want_preview=True):
             g = state.read("guard")
             boot = state.boot_time()
-            alive = bool(g) and time.time() - g.get("t", 0) < 2.5 and abs(g.get("boot", 0) - boot) < 30
+            alive = bool(g) and time.time() - g.get("t", 0) < 6 and abs(g.get("boot", 0) - boot) < 30
             out = {"guard": g if alive else None, "cfg": {k: cfg[k] for k in ("video_on", "voice_on")}}
             for k in ("video", "voice"):
                 d = state.read(k)

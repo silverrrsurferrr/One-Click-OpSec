@@ -279,7 +279,7 @@ def run_guard(cfg_path):
 
     settings = state.Settings(cfg_path)
     cfg = settings.get()
-    report("Setting up One Click OpSec Camera…")
+    report("Starting…")
     cam_ok = ensure_camera()
     cable_ok = _setup_cable(report) if cfg["voice_on"] else cable_installed()
     log(f"setup: camera {cam_ok}, cable {cable_ok}")
@@ -319,6 +319,7 @@ def _setup_cable(report):
         return False
 
 
+_ids_busy = {"v": False}
 _late = {"cable": None}         # VB-CABLE result when voice is turned on after the guard started
 
 
@@ -361,18 +362,31 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
             log("both parts turned off: guard exiting")
             return True
         # which real devices the kill switch would turn off (refreshed every few seconds)
-        if time.time() - t_ids_box[0] > 5:
+        # (on the side: the lookup takes a couple of seconds and must not stall the heartbeat)
+        if time.time() - t_ids_box[0] > 5 and not _ids_busy["v"]:
             t_ids_box[0] = time.time()
-            cams = devices.cameras()
-            cam = next((n for _i, n, _p in cams if n == cfg["camera"]), cams[0][1] if cams else "")
-            try:
-                real = devices.microphones()
-                mic = cfg["mic"] if cfg["mic"] in real else (real[0] if real else "")
-            except Exception:
-                mic = ""
-            c_id, m_id = devices.pnp_ids(cam, mic)
-            ids["video"] = c_id or ids["video"]
-            ids["voice"] = m_id or ids["voice"]
+            _ids_busy["v"] = True
+            import threading
+
+            def refresh(cam_name=cfg["camera"], mic_name=cfg["mic"]):
+                try:
+                    import comtypes
+                    comtypes.CoInitialize()
+                    cams = devices.cameras()
+                    cam = next((n for _i, n, _p in cams if n == cam_name), cams[0][1] if cams else "")
+                    try:
+                        real = devices.microphones()
+                        mic = mic_name if mic_name in real else (real[0] if real else "")
+                    except Exception:
+                        mic = ""
+                    c_id, m_id = devices.pnp_ids(cam, mic)
+                    ids["video"] = c_id or ids["video"]
+                    ids["voice"] = m_id or ids["voice"]
+                except Exception as e:
+                    log(f"device lookup: {e}")
+                finally:
+                    _ids_busy["v"] = False
+            threading.Thread(target=refresh, daemon=True).start()
         if want["voice"] and not cable_ok and _late.get("busy"):
             want = dict(want, voice=False)          # start the voice worker once VB-CABLE is ready
         for kind, w in workers.items():

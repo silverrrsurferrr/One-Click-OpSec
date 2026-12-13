@@ -2,8 +2,7 @@
 
 ASCII, Matrix and Pixelate are AC310 Studio's own effects, ported unchanged; the only
 difference is that the number of text columns / blocks comes from the user's slider
-(AC310's own level is the default). The other effects default to the same level of
-detail and have a slider of their own. Blackout shows nothing of the camera at all.
+(ASCII and Matrix default to AC310's own level). Every other effect has a slider too. Blackout shows nothing of the camera at all.
 """
 import os
 
@@ -15,15 +14,15 @@ import config
 FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 
 # slider per effect: (default, minimum, maximum), in columns / blocks across the picture.
-# ASCII / Matrix default 120 and Pixelate 96: exactly AC310 Studio's settings.
+# ASCII / Matrix default to AC310 Studio's 120 columns.
 DETAIL = {
     "ascii": (120, 16, 160),
     "matrix": (120, 16, 160),
-    "pixelate": (96, 8, 160),
-    "silhouette": (120, 16, 160),
-    "thermal": (120, 12, 160),
-    "shatter": (120, 8, 160),
-    "static": (120, 12, 160),
+    "pixelate": (90, 8, 160),
+    "silhouette": (160, 16, 160),
+    "thermal": (90, 12, 160),
+    "shatter": (90, 8, 160),
+    "static": (160, 12, 160),
 }
 
 

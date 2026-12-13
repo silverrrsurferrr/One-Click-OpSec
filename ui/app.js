@@ -194,12 +194,10 @@ function render() {
 }
 
 function footer() {
-  const i = S.info, need = [];
-  if (!i.camera_installed) need.push("One Click OpSec Camera");
-  if (!i.cable) need.push('VB-CABLE (a free virtual microphone by VB-Audio; turning voice on accepts its <a href="#" id="lic">licence</a>)');
+  const i = S.info;
   let html = 'In Discord: <b>Camera</b> → One Click OpSec Camera &nbsp;·&nbsp; <b>Input device</b> → CABLE Output';
   if (!i.win11) html += "<br>The camera needs Windows 11. Voice works on Windows 10 too.";
-  else if (need.length) html += "<br>The first time, OpSec installs " + need.join(" and ") + ".";
+  else if (!i.cable) html += '<br>Voice uses VB-CABLE, a free virtual microphone by VB-Audio. OpSec adds it the first time you turn voice on (this accepts its <a href="#" id="lic">licence</a>).';
   $("#foot").innerHTML = html;
   const lic = $("#lic"); if (lic) lic.onclick = (e) => { e.preventDefault(); API.open_url("https://vb-audio.com/Services/licensing.htm"); };
 }

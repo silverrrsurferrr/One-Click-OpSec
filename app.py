@@ -14,6 +14,7 @@ import ctypes
 import os
 import sys
 
+import camfx
 import config
 
 
@@ -48,8 +49,8 @@ def run_ui():
         config.save(cfg)
     lock = threading.RLock()
 
-    SETTABLE = {"camera": str, "video_filter": str, "level": str, "ascii_color": str, "mic": str,
-                "voice_filter": str, "monitor": bool, "gate": int, "seen_intro": bool}
+    SETTABLE = {"camera": str, "video_filter": str, "mic": str, "voice_filter": str, "monitor": bool,
+                "gate": int, "seen_intro": bool}
 
     import updater
     upd = updater.Updater()
@@ -67,6 +68,7 @@ def run_ui():
                 "version": config.VERSION,
                 "video_filters": [{"id": i, "name": n, "desc": d} for i, n, d in config.VIDEO_FILTERS],
                 "voice_filters": [{"id": i, "name": n, "desc": d} for i, n, d in config.VOICE_FILTERS],
+                "detail": {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in camfx.DETAIL.items()},
                 "win11": opseccam.supported(),
                 **self.devices(),
             }
@@ -108,6 +110,21 @@ def run_ui():
                     pass
             return out
 
+        def set_detail(self, effect, value):
+            """Text columns / blocks across for one effect (None = back to the default)."""
+            if effect not in camfx.DETAIL:
+                return False
+            with lock:
+                d = dict(cfg.get("detail") or {})
+                if value is None:
+                    d.pop(effect, None)
+                else:
+                    _d, lo, hi = camfx.DETAIL[effect]
+                    d[effect] = int(min(hi, max(lo, int(value))))
+                cfg["detail"] = d
+                config.save(cfg)
+            return True
+
         def set(self, key, value):
             if key not in SETTABLE:
                 return False
@@ -138,7 +155,8 @@ def run_ui():
             return "starting" if r else "cancelled"
 
         def turn_off(self, part, typed):
-            if (typed or "").strip().lower() != "off":
+            """Turn the camera or voice disguise off. Needs the typed words "turn off"."""
+            if " ".join((typed or "").lower().split()) != "turn off":
                 return False
             with lock:
                 if part in ("video", "all"):
@@ -184,7 +202,7 @@ def run_ui():
 
     api = Api()
     win = webview.create_window(config.APP_NAME, os.path.join(config.BASE, "ui", "index.html"), js_api=api,
-                                width=1240, height=820, min_size=(1020, 700), frameless=True,
+                                width=1120, height=740, min_size=(920, 640), frameless=True,
                                 easy_drag=False, background_color="#050607")
     api._window = win
     win.events.shown += lambda: api._frame.attach()

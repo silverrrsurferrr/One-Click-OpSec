@@ -1,49 +1,62 @@
 """Video disguises for One Click OpSec.
 
-Safety rule: every filter starts from a *bottleneck*, the webcam frame shrunk to a few
-dozen columns, smoothed over time and quantised. A filter draws its output only from
-that bottleneck (plus noise and fixed patterns), never from the full-resolution frame,
-so no filter can leak fine detail such as eyes, skin texture or the room behind you,
-whatever it does afterwards. "max" uses the coarsest grids; "strong" is a little finer.
-
-Silhouette is the one exception that looks at the full frame (to find your outline), but
-its output is only a flat shape traced at a coarse resolution, never camera pixels.
+ASCII, Matrix and Pixelate are AC310 Studio's own effects, ported unchanged; the only
+difference is that the number of text columns / blocks comes from the user's slider
+(AC310's own level is the default). The other effects default to the same level of
+detail and have a slider of their own. Blackout shows nothing of the camera at all.
 """
-import math
 import os
-import time
 
 import cv2
 import numpy as np
 
 import config
 
-# columns in the bottleneck for each filter: (strong, max)
-GRID = {
-    "ascii": (64, 48),
-    "matrix": (56, 40),
-    "pixelate": (28, 20),
-    "thermal": (32, 22),
-    "shatter": (110, 64),     # number of shards
-    "static": (40, 28),
-    "silhouette": (120, 84),
+FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+
+# slider per effect: (default, minimum, maximum), in columns / blocks across the picture.
+# ASCII / Matrix default 120 and Pixelate 96: exactly AC310 Studio's settings.
+DETAIL = {
+    "ascii": (120, 16, 160),
+    "matrix": (120, 16, 160),
+    "pixelate": (96, 8, 160),
+    "silhouette": (120, 16, 160),
+    "thermal": (120, 12, 160),
+    "shatter": (120, 8, 160),
+    "static": (120, 12, 160),
 }
 
-COLORS = {"green": (90, 255, 60), "white": (235, 235, 235), "amber": (40, 176, 255)}   # BGR
+
+def detail_for(cfg, name):
+    d, lo, hi = DETAIL.get(name, (120, 8, 160))
+    try:
+        return int(min(hi, max(lo, int((cfg.get("detail") or {}).get(name, d)))))
+    except (TypeError, ValueError):
+        return d
 
 
-def _glyph_atlas(chars, cw, ch):
-    """One tile per character, white on black, cw x ch pixels."""
+# ---------------------------------------------------------------- from AC310 Studio (fx.py)
+
+def _posterize_lut(levels):
+    x = np.arange(256)
+    step = 255.0 / (levels - 1)
+    return (np.round(x / step) * step).clip(0, 255).astype(np.uint8)
+
+
+def _glyph_atlas(chars, cell, color=(255, 255, 255)):
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        font = ImageFont.truetype(os.path.join(FONTS, "consolab.ttf"), int(cell * 1.15))
+    except OSError:
+        font = ImageFont.load_default()
     tiles = []
-    scale = ch / 26.0
-    for c in chars:
-        t = np.zeros((ch, cw), np.uint8)
-        if c != " ":
-            (tw, th), _ = cv2.getTextSize(c, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
-            org = ((cw - tw) // 2, (ch + th) // 2)
-            cv2.putText(t, c, org, cv2.FONT_HERSHEY_SIMPLEX, scale, 255, max(1, int(round(scale * 1.6))), cv2.LINE_AA)
-        tiles.append(t)
-    return np.stack(tiles)
+    for ch in chars:
+        im = Image.new("L", (cell, cell), 0)
+        d = ImageDraw.Draw(im)
+        bb = d.textbbox((0, 0), ch, font=font)
+        d.text(((cell - (bb[2] - bb[0])) / 2 - bb[0], (cell - (bb[3] - bb[1])) / 2 - bb[1]), ch, fill=255, font=font)
+        tiles.append(np.array(im))
+    return np.stack(tiles)                                 # (n, cell, cell)
 
 
 class Bottleneck:
@@ -110,7 +123,6 @@ class VideoFX:
         self.bn = Bottleneck()
         self.cache = {}
         self.rng = np.random.default_rng()
-        self.t0 = time.time()
         self.matte = Matte()
         self.prev_motion = None
 
@@ -120,170 +132,148 @@ class VideoFX:
             v = self.cache[key] = fn()
         return v
 
-    def render(self, img, name, level="max", size=(1280, 720), ascii_color="green"):
-        """Disguised frame of `size`. Never returns `img` or any full-resolution part of it."""
+    def render(self, img, name, detail=None, size=(1280, 720)):
+        """Disguised frame of `size`. `detail`: columns / blocks across (None = the default)."""
         w, h = size
+        if img.shape[:2] != (h, w):
+            img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+        d, lo, hi = DETAIL.get(name, (120, 8, 160))
+        n = int(min(hi, max(lo, detail or d)))
         fn = getattr(self, "fx_" + name, None) or self.fx_blackout
-        out = fn(img, w, h, 1 if level == "max" else 0, ascii_color)
+        out = fn(img, n)
         if out.shape[:2] != (h, w):
             out = cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
         return out
 
-    def _cols(self, name, lv):
-        return GRID[name][lv]
-
-    # ------------------------------------------------------------ ASCII
-    def fx_ascii(self, img, w, h, lv, colour):
-        cols = self._cols("ascii", lv)
-        cw = max(4, w // cols)
-        ch = int(cw * 1.9)
-        rows = max(4, h // ch)
-        chars = " .,:;-=+*oO8#"
-        atlas = self._get(("ascii", cw, ch), lambda: _glyph_atlas(chars, cw, ch))
-        g = self.bn.get(img, cols, rows, ("ascii", cols, rows), colour=False, levels=len(chars))
+    # ------------------------------------------------------------ AC310 Studio: ASCII / Matrix
+    def _ascii(self, img, green, n):
+        h, w = img.shape[:2]
+        cell = max(8, w // n)
+        cols, rows = w // cell, h // cell
+        chars = " .:-=+*#%@" if not green else " .:-=+*01ｱ#@"[:12].replace("ｱ", "7")
+        atlas = self._get(("ascii", cell, chars), lambda: _glyph_atlas(chars, cell))
+        small = cv2.resize(img, (cols, rows), interpolation=cv2.INTER_AREA)
+        g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         g = cv2.equalizeHist(g)
-        idx = (g.astype(np.int32) * (len(chars) - 1) + 127) // 255
-        txt = atlas[idx].transpose(0, 2, 1, 3).reshape(rows * ch, cols * cw)
-        c = COLORS.get(colour, COLORS["green"])
-        out = np.zeros((rows * ch, cols * cw, 3), np.uint8)
-        for i in range(3):
-            out[..., i] = (txt.astype(np.uint16) * c[i] // 255).astype(np.uint8)
-        out = cv2.add(out, cv2.GaussianBlur(out, (0, 0), 2.5) // 2)
-        canvas = np.zeros((h, w, 3), np.uint8)
-        oy, ox = (h - out.shape[0]) // 2, (w - out.shape[1]) // 2
-        canvas[oy:oy + out.shape[0], ox:ox + out.shape[1]] = out
-        return canvas
+        idx = (g.astype(np.int32) * (len(chars) - 1) // 255)
+        tiles = atlas[idx]
+        txt = tiles.transpose(0, 2, 1, 3).reshape(rows * cell, cols * cell)
+        if green:
+            out = np.zeros((rows * cell, cols * cell, 3), np.uint8)
+            txt = cv2.convertScaleAbs(txt, alpha=1.5)
+            out[..., 1] = txt
+            out[..., 0] = txt // 3
+            out[..., 2] = txt // 4
+            glow = cv2.GaussianBlur(out, (0, 0), 3)
+            out = cv2.add(out, glow)
+        else:
+            colr = cv2.resize(cv2.convertScaleAbs(small, alpha=1.35, beta=40), (cols * cell, rows * cell), interpolation=cv2.INTER_NEAREST)
+            out = cv2.multiply(colr, cv2.cvtColor(txt, cv2.COLOR_GRAY2BGR), scale=1 / 110.0)
+        return cv2.resize(out, (w, h), interpolation=cv2.INTER_NEAREST)
 
-    # ------------------------------------------------------------ Matrix
-    def fx_matrix(self, img, w, h, lv, colour):
-        cols = self._cols("matrix", lv)
-        cw = max(4, w // cols)
-        ch = int(cw * 1.25)
-        rows = max(4, h // ch)
-        chars = "0123456789ABCDEFZ:+=*<>"
-        atlas = self._get(("mx", cw, ch), lambda: _glyph_atlas(chars, cw, ch))
-        st = self.cache.get(("mxs", cols, rows))
-        if st is None:
-            st = {"head": self.rng.uniform(-rows, rows, cols), "speed": self.rng.uniform(0.25, 0.8, cols),
-                  "glyph": self.rng.integers(0, len(chars), (rows, cols)), "len": self.rng.uniform(6, rows * 0.9, cols)}
-            self.cache[("mxs", cols, rows)] = st
-        st["head"] += st["speed"]
-        wrap = st["head"] - st["len"] > rows
-        st["head"][wrap] = self.rng.uniform(-rows * 0.5, 0, wrap.sum())
-        flip = self.rng.random((rows, cols)) < 0.04
-        st["glyph"][flip] = self.rng.integers(0, len(chars), flip.sum())
-        y = np.arange(rows)[:, None]
-        d = st["head"][None, :] - y                         # distance behind each drop's head
-        trail = np.where((d >= 0) & (d < st["len"][None, :]), 1.0 - d / st["len"][None, :], 0.0)
-        g = self.bn.get(img, cols, rows, ("mx", cols, rows), colour=False, levels=8).astype(np.float32) / 255.0
-        g = cv2.equalizeHist((g * 255).astype(np.uint8)).astype(np.float32) / 255.0
-        bright = np.clip(trail * (0.18 + 0.95 * g) + 0.10 * g, 0, 1)
-        head = (d >= 0) & (d < 1)
-        txt = atlas[st["glyph"]].astype(np.float32).transpose(0, 2, 1, 3).reshape(rows * ch, cols * cw) / 255.0
-        b = cv2.resize(bright, (cols * cw, rows * ch), interpolation=cv2.INTER_NEAREST)
-        hd = cv2.resize(head.astype(np.float32), (cols * cw, rows * ch), interpolation=cv2.INTER_NEAREST)
-        v = txt * b
-        out = np.zeros((rows * ch, cols * cw, 3), np.float32)
-        out[..., 1] = v * 255
-        out[..., 0] = v * 70 + txt * hd * 200
-        out[..., 2] = v * 40 + txt * hd * 200
-        out[..., 1] = np.maximum(out[..., 1], txt * hd * 255)
-        out = np.clip(out, 0, 255).astype(np.uint8)
-        out = cv2.add(out, cv2.GaussianBlur(out, (0, 0), 3) // 2)
-        canvas = np.zeros((h, w, 3), np.uint8)
-        oy, ox = (h - out.shape[0]) // 2, (w - out.shape[1]) // 2
-        canvas[oy:oy + out.shape[0], ox:ox + out.shape[1]] = out
-        return canvas
+    def fx_ascii(self, img, n):
+        return self._ascii(img, False, n)
 
-    # ------------------------------------------------------------ Pixelate
-    def fx_pixelate(self, img, w, h, lv, colour):
-        cols = self._cols("pixelate", lv)
-        rows = max(3, int(round(cols * h / w)))
-        small = self.bn.get(img, cols, rows, ("px", cols, rows), colour=True, levels=6, smooth=0.6, dither=0.12)
-        out = cv2.resize(small, (w, h), interpolation=cv2.INTER_NEAREST)
-        gx = np.linspace(0, w, cols + 1).astype(int)[1:-1]
-        gy = np.linspace(0, h, rows + 1).astype(int)[1:-1]
-        out[:, gx] = (out[:, gx] * 0.75).astype(np.uint8)
-        out[gy, :] = (out[gy, :] * 0.75).astype(np.uint8)
-        return out
+    def fx_matrix(self, img, n):
+        return self._ascii(img, True, n)
+
+    # ------------------------------------------------------------ AC310 Studio: Pixel art
+    def fx_pixelate(self, img, n):
+        h, w = img.shape[:2]
+        b = max(6, w // n)
+        sm = cv2.resize(img, (w // b, h // b), interpolation=cv2.INTER_AREA)
+        sm = cv2.LUT(sm, _posterize_lut(10))
+        return cv2.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
 
     # ------------------------------------------------------------ Thermal
-    def fx_thermal(self, img, w, h, lv, colour):
-        cols = self._cols("thermal", lv)
-        rows = max(3, int(round(cols * h / w)))
-        g = self.bn.get(img, cols, rows, ("th", cols, rows), colour=False, levels=10)
+    def fx_thermal(self, img, n):
+        h, w = img.shape[:2]
+        rows = max(3, int(round(n * h / w)))
+        g = self.bn.get(img, n, rows, ("th", n, rows), colour=False, levels=32, smooth=0.4, dither=0.0)
         g = cv2.equalizeHist(g)
-        big = cv2.resize(g, (w // 4, h // 4), interpolation=cv2.INTER_CUBIC)
-        big = cv2.GaussianBlur(big, (0, 0), max(1.0, w / 4 / cols * 0.6))
+        big = cv2.resize(g, (w // 2, h // 2), interpolation=cv2.INTER_CUBIC)
+        big = cv2.GaussianBlur(big, (0, 0), max(0.8, w / 2 / n * 0.5))
         out = cv2.applyColorMap(big, cv2.COLORMAP_INFERNO)
         return cv2.resize(out, (w, h), interpolation=cv2.INTER_LINEAR)
 
     # ------------------------------------------------------------ Shatter
-    def fx_shatter(self, img, w, h, lv, colour):
-        n = self._cols("shatter", lv)
-        sw, sh = 160, 90
-        lab = self.cache.get(("sh", n))
-        if lab is None:
-            rng = np.random.default_rng(1234 + n)
-            pts = np.stack([rng.uniform(0, sw, n), rng.uniform(0, sh, n)], 1).astype(np.float32)
-            yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
-            d = (xx[..., None] - pts[:, 0]) ** 2 + (yy[..., None] - pts[:, 1]) ** 2
-            lab = d.argmin(2).astype(np.int32)
-            big = cv2.resize(lab.astype(np.float32), (w, h), interpolation=cv2.INTER_NEAREST).astype(np.int32)
-            edge = (np.diff(big, axis=0, prepend=big[:1]) != 0) | (np.diff(big, axis=1, prepend=big[:, :1]) != 0)
-            self.cache[("sh", n)] = lab = (lab, big, edge)
-        lab, big, edge = lab
-        small = self.bn.get(img, sw, sh, ("sh", sw, sh), colour=True, levels=24, smooth=0.5).astype(np.float32)
-        cnt = np.bincount(lab.ravel(), minlength=n).astype(np.float32) + 1e-6
-        means = np.stack([np.bincount(lab.ravel(), small[..., i].ravel(), minlength=n) / cnt for i in range(3)], 1)
-        means = (np.round(means / 51.0) * 51.0).clip(0, 255).astype(np.uint8)
-        out = means[big]
-        out[edge] = (out[edge] * 0.55).astype(np.uint8)
-        return out
+    def _shards(self, n, w, h):
+        """Voronoi shards around a jittered grid with n cells across. Returns remap tables that
+        point every output pixel at its shard's cell in a cols x rows image, and an edge mask."""
+        cols, rows = n, max(2, int(round(n * h / w)))
+        rng = np.random.default_rng(1234 + n)
+        jx = rng.uniform(0.15, 0.85, (rows, cols)); jy = rng.uniform(0.15, 0.85, (rows, cols))
+        cw, ch = w / cols, h / rows
+        lw, lh = min(w, cols * 6), min(h, rows * 6)           # computed at ~6 px per shard, then scaled
+        yy, xx = np.mgrid[0:lh, 0:lw].astype(np.float32)
+        px, py = (xx + 0.5) * (w / lw), (yy + 0.5) * (h / lh)
+        gx = np.clip((px // cw).astype(int), 0, cols - 1); gy = np.clip((py // ch).astype(int), 0, rows - 1)
+        best = np.full((lh, lw), np.inf, np.float32)
+        bx = np.zeros((lh, lw), np.float32); by = np.zeros((lh, lw), np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                cx = np.clip(gx + dx, 0, cols - 1); cy = np.clip(gy + dy, 0, rows - 1)
+                d = (px - (cx + jx[cy, cx]) * cw) ** 2 + (py - (cy + jy[cy, cx]) * ch) ** 2
+                m = d < best
+                best[m] = d[m]; bx[m] = cx[m]; by[m] = cy[m]
+        mapx = cv2.resize(bx, (w, h), interpolation=cv2.INTER_NEAREST)
+        mapy = cv2.resize(by, (w, h), interpolation=cv2.INTER_NEAREST)
+        lab = mapy * cols + mapx
+        edge = (np.diff(lab, axis=0, prepend=lab[:1]) != 0) | (np.diff(lab, axis=1, prepend=lab[:, :1]) != 0)
+        shade = np.where(edge, 0.6, 1.0).astype(np.float32)
+        return cols, rows, mapx, mapy, cv2.merge([shade] * 3)
+
+    def fx_shatter(self, img, n):
+        h, w = img.shape[:2]
+        cols, rows, mapx, mapy, shade = self._get(("sh", n, w, h), lambda: self._shards(n, w, h))
+        small = self.bn.get(img, cols, rows, ("sh", cols, rows), colour=True, levels=24, smooth=0.4, dither=0.0)
+        out = cv2.remap(small, mapx, mapy, cv2.INTER_NEAREST)
+        return (out * shade).astype(np.uint8)
 
     # ------------------------------------------------------------ Static
-    def fx_static(self, img, w, h, lv, colour):
-        cols = self._cols("static", lv)
-        rows = max(3, int(round(cols * h / w)))
-        g = self.bn.get(img, cols, rows, ("st", cols, rows), colour=False, levels=16, smooth=0.2).astype(np.float32)
+    def fx_static(self, img, n):
+        h, w = img.shape[:2]
+        rows = max(3, int(round(n * h / w)))
+        g = self.bn.get(img, n, rows, ("st", n, rows), colour=False, levels=32, smooth=0.2, dither=0.0).astype(np.float32)
         mot = np.zeros_like(g) if self.prev_motion is None or self.prev_motion.shape != g.shape else np.abs(g - self.prev_motion)
-        mot = np.maximum(mot - 24.0, 0)            # ignore dithering and sensor noise: only real movement shows
+        mot = np.maximum(mot - 14.0, 0)            # ignore sensor noise: only real movement shows
         self.prev_motion = g
-        acc = self.cache.get(("stacc", cols, rows))
+        acc = self.cache.get(("stacc", n, rows))
         acc = mot if acc is None or acc.shape != mot.shape else np.maximum(mot, acc * 0.82)
-        self.cache[("stacc", cols, rows)] = acc
+        self.cache[("stacc", n, rows)] = acc
         m = cv2.resize(np.clip(acc / 40.0, 0, 1), (w // 2, h // 2), interpolation=cv2.INTER_CUBIC).clip(0, 1)
         noise = self.rng.integers(0, 256, (h // 2, w // 2), dtype=np.uint8).astype(np.float32)
-        v = noise * (0.35 + 0.65 * m)
+        v = noise * (0.30 + 0.70 * m)
         lines = self._get(("stl", h // 2), lambda: np.where(np.arange(h // 2) % 2 == 0, 1.0, 0.82).astype(np.float32)[:, None])
         v = np.clip(v * lines, 0, 255).astype(np.uint8)
         return cv2.resize(cv2.cvtColor(v, cv2.COLOR_GRAY2BGR), (w, h), interpolation=cv2.INTER_NEAREST)
 
     # ------------------------------------------------------------ Silhouette
-    def fx_silhouette(self, img, w, h, lv, colour):
+    def fx_silhouette(self, img, n):
+        h, w = img.shape[:2]
         m = self.matte(img)
         if m is None:
-            return self.fx_static(img, w, h, lv, colour)
-        cols = self._cols("silhouette", lv)
-        rows = max(3, int(round(cols * h / w)))
-        small = cv2.resize(m, (cols, rows), interpolation=cv2.INTER_AREA)
-        prev = self.cache.get(("silm", cols))
+            return self.fx_static(img, n)
+        rows = max(3, int(round(n * h / w)))
+        small = cv2.resize(m, (n, rows), interpolation=cv2.INTER_AREA)
+        prev = self.cache.get(("silm", n))
         if prev is not None and prev.shape == small.shape:
             small = prev * 0.5 + small * 0.5
-        self.cache[("silm", cols)] = small
+        self.cache[("silm", n)] = small
         big = cv2.resize(small, (w // 2, h // 2), interpolation=cv2.INTER_CUBIC)
-        big = cv2.GaussianBlur(big, (0, 0), 3)
+        big = cv2.GaussianBlur(big, (0, 0), 1.5)
         mask = (big > 0.5).astype(np.uint8) * 255
         bg = self._get(("silbg", w, h), lambda: np.dstack([np.linspace(30, 12, h // 2)[:, None].repeat(w // 2, 1)] * 3).astype(np.uint8))
         out = bg.copy()
-        c = COLORS.get(colour, COLORS["green"])
         out[mask > 0] = (34, 38, 42)
         edge = cv2.morphologyEx(mask, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
-        out[edge > 0] = c
+        out[edge > 0] = (90, 255, 60)
         return cv2.resize(out, (w, h), interpolation=cv2.INTER_LINEAR)
 
     # ------------------------------------------------------------ Blackout
-    def fx_blackout(self, img, w, h, lv, colour):
+    def fx_blackout(self, img, n=0):
+        h, w = img.shape[:2]
+
         def make():
             out = np.zeros((h, w, 3), np.uint8)
             s = h / 720.0

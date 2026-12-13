@@ -22,14 +22,14 @@ STATE_DIR = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), APP_N
 
 VIDEO_FILTERS = [
     # id, name, what it does
-    ("ascii", "ASCII", "Your picture redrawn as a few dozen columns of text characters"),
-    ("matrix", "Matrix", "Falling green code that only follows the rough shape of the scene"),
-    ("pixelate", "Pixelate", "Huge colour blocks with a fixed grid and coarse colours"),
-    ("silhouette", "Silhouette", "A flat shape where you are, on a plain background (AI)"),
-    ("thermal", "Thermal", "A low-resolution heat-camera blob"),
-    ("shatter", "Shatter", "Large random glass shards, each one flat colour"),
-    ("static", "Static", "TV static with only your movement showing through"),
-    ("blackout", "Blackout", "A black screen. Nothing of the camera at all"),
+    ("matrix", "Matrix", "Green code characters"),
+    ("ascii", "ASCII", "Coloured text characters"),
+    ("pixelate", "Pixelate", "Colour blocks"),
+    ("silhouette", "Silhouette", "A flat outline (AI)"),
+    ("thermal", "Thermal", "A heat camera"),
+    ("shatter", "Shatter", "Glass shards"),
+    ("static", "Static", "TV static, movement only"),
+    ("blackout", "Blackout", "A black screen"),
 ]
 
 VOICE_FILTERS = [
@@ -42,14 +42,13 @@ VOICE_FILTERS = [
 ]
 
 DEFAULTS = {
-    "video_on": True,           # camera disguise wanted
+    "video_on": False,          # camera disguise wanted (each part is turned on on its own)
     "camera": "",               # webcam name ("" = first real webcam)
-    "video_filter": "ascii",
-    "level": "max",             # "strong" | "max": how coarse the filters are allowed to get
-    "ascii_color": "green",     # green | white | amber
+    "video_filter": "matrix",
+    "detail": {},               # per effect: text columns / blocks across (missing = the default)
     "mic": "",                  # microphone name ("" = Windows default)
     "voice_filter": "robot",
-    "voice_on": True,
+    "voice_on": False,
     "monitor": False,           # hear yourself in your headphones
     "gate": 40,                 # noise gate, 0..100
     "seen_intro": False,
@@ -71,11 +70,9 @@ def load(path=None):
         cfg = {}
     cfg = _merge(cfg if isinstance(cfg, dict) else {}, DEFAULTS)
     if cfg["video_filter"] not in [f[0] for f in VIDEO_FILTERS]:
-        cfg["video_filter"] = "ascii"
+        cfg["video_filter"] = "matrix"
     if cfg["voice_filter"] not in [f[0] for f in VOICE_FILTERS]:
         cfg["voice_filter"] = "robot"
-    if cfg["level"] not in ("strong", "max"):
-        cfg["level"] = "max"
     return cfg
 
 

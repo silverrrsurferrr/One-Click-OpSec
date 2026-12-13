@@ -138,7 +138,7 @@ def run_video(cfg_path):
         err = None
         if frame is not None and t0 - stamp < 1.0:
             try:
-                out = fx.render(frame, cfg["video_filter"], cfg["level"], (w, h), cfg["ascii_color"])
+                out = fx.render(frame, cfg["video_filter"], camfx.detail_for(cfg, cfg["video_filter"]), (w, h))
             except Exception:
                 err = "Filter error: " + traceback.format_exc(limit=1).strip().splitlines()[-1]
                 out = camfx.starting_card(w, h, "Camera protected")

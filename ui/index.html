@@ -10,88 +10,74 @@
   <svg class="logo" viewBox="0 0 64 64"><path d="M32 4 8 13v17c0 15 10 26 24 30 14-4 24-15 24-30V13L32 4Z" fill="#00e676"/><path d="M32 13 16 19v11c0 10 6.5 17.5 16 20.5 9.5-3 16-10.5 16-20.5V19L32 13Z" fill="#04140b"/><rect x="25" y="29" width="14" height="11" rx="2.5" fill="#00e676"/><path d="M28 29v-3a4 4 0 0 1 8 0v3" fill="none" stroke="#00e676" stroke-width="2.6"/></svg>
   <div class="name">One Click <b>OpSec</b></div>
   <div class="drag" id="drag"></div>
-  <button class="updbtn" id="updbtn" hidden title="An update is ready">Update</button>
-  <div class="chip" id="chip"><i></i><span>OFF</span></div>
+  <button class="updbtn" id="updbtn" hidden>Update</button>
   <button class="winbtn" id="wmin" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
   <button class="winbtn" id="wmax" title="Maximize"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
   <button class="winbtn close" id="wclose" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
 </div>
 
 <main>
-  <section class="left">
+  <!-- ======================================================= camera -->
+  <section class="card" id="vcard">
+    <header>
+      <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 10.5 6-3.5v10l-6-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <div class="htxt"><b>Camera</b><span id="vstat">Off</span></div>
+      <button class="power" id="vpow"><i></i><span>Off</span></button>
+    </header>
+
+    <div class="kill" id="vkill" hidden>
+      <span>Kill switch: your webcam is switched off.</span>
+      <button id="vback">Turn back on…</button>
+    </div>
+
     <div class="preview" id="preview">
       <img id="pimg" alt="">
-      <div class="pcard" id="pcard">
-        <svg viewBox="0 0 64 64"><rect x="16" y="28" width="32" height="24" rx="5" fill="currentColor"/><path d="M23 28v-6a9 9 0 0 1 18 0v6" fill="none" stroke="currentColor" stroke-width="5"/></svg>
-        <b>Camera protected</b>
-        <span id="pcardsub">This is what Discord sees while OpSec is off</span>
-      </div>
-      <div class="ptag">What Discord sees</div>
+      <div class="pcard"><svg viewBox="0 0 64 64"><rect x="16" y="28" width="32" height="24" rx="5" fill="currentColor"/><path d="M23 28v-6a9 9 0 0 1 18 0v6" fill="none" stroke="currentColor" stroke-width="5"/></svg><span id="pcardsub">Camera off</span></div>
     </div>
 
-    <div class="power" id="power">
-      <button class="bigbtn" id="bigbtn">
-        <svg viewBox="0 0 24 24"><path d="M12 3v9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-        <span id="bigtxt">Turn on OpSec</span>
-      </button>
-      <div class="ptext">
-        <b id="ptitle">Off</b>
-        <span id="psub">One click hides your face and voice in Discord. It stays on until you restart the PC or type "off".</span>
-      </div>
-      <button class="ghost" id="offall" hidden>Turn off&hellip;</button>
+    <div class="pills" id="vpills"></div>
+
+    <div class="detail" id="detail">
+      <span>Detail</span>
+      <input type="range" id="dslider">
+      <b id="dval"></b>
+      <button class="link" id="dreset">Reset</button>
     </div>
 
-    <div class="discord">
-      <div class="dhead">In Discord <span>Settings &rsaquo; Voice &amp; Video</span></div>
-      <div class="drow"><i>1</i><div><small>Input device</small><b>CABLE Output (VB-Audio Virtual Cable)</b></div></div>
-      <div class="drow"><i>2</i><div><small>Camera</small><b>One Click OpSec Camera</b></div></div>
-      <p class="kill"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" fill="currentColor"/></svg>
-        <span><b>Kill switch.</b> If OpSec ever stops unexpectedly while it's on, Windows switches your real webcam and microphone off until you restart, so Discord can't fall back to them.</span></p>
-    </div>
+    <select id="camsel" title="Webcam"></select>
   </section>
 
-  <section class="right">
-    <div class="card" id="vcard">
-      <div class="chead">
-        <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 10.5 6-3.5v10l-6-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-        <div><b>Camera disguise</b><span id="vstat">Off</span></div>
-        <select id="camsel" title="Webcam"></select>
-        <button class="switch" id="vsw" title="Camera disguise"><i></i></button>
-      </div>
-      <div class="tiles" id="vtiles"></div>
-      <div class="opts">
-        <div class="seg" id="level"><button data-v="strong">Strong</button><button data-v="max">Maximum</button></div>
-        <div class="colors" id="colors" title="Text colour (ASCII, Silhouette)">
-          <button data-v="green" style="--c:#5aff3c"></button><button data-v="white" style="--c:#ebebeb"></button><button data-v="amber" style="--c:#ffb028"></button>
-        </div>
-      </div>
+  <!-- ======================================================= voice -->
+  <section class="card" id="acard">
+    <header>
+      <svg viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <div class="htxt"><b>Voice</b><span id="astat">Off</span></div>
+      <button class="power" id="apow"><i></i><span>Off</span></button>
+    </header>
+
+    <div class="kill" id="akill" hidden>
+      <span>Kill switch: your microphone is switched off.</span>
+      <button id="aback">Turn back on…</button>
     </div>
 
-    <div class="card" id="acard">
-      <div class="chead">
-        <svg viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <div><b>Voice disguise</b><span id="astat">Off</span></div>
-        <select id="micsel" title="Microphone"></select>
-        <button class="switch" id="asw" title="Voice disguise"><i></i></button>
-      </div>
-      <div class="tiles voice" id="atiles"></div>
-      <div class="opts">
-        <div class="meter"><i id="meter"></i></div>
-        <label class="slider">Noise gate <input type="range" id="gate" min="0" max="100"></label>
-        <label class="check"><input type="checkbox" id="monitor"> Hear yourself</label>
-      </div>
-      <p class="note">Background defence is built in: hum, rumble and steady noise are removed and the gate silences everything between words, so background sound (aircraft, traffic, mains hum) can't be used to place you.</p>
-    </div>
-    <p class="setup" id="setup"></p>
+    <div class="meter" id="meterbox"><i id="meter"></i></div>
+
+    <div class="pills" id="apills"></div>
+
+    <label class="check"><input type="checkbox" id="monitor"> Hear yourself</label>
+
+    <select id="micsel" title="Microphone"></select>
   </section>
 </main>
 
+<footer id="foot">In Discord: <b>Camera</b> → One Click OpSec Camera &nbsp;·&nbsp; <b>Input device</b> → CABLE Output</footer>
+
 <div class="modal" id="modal" hidden>
   <div class="mbox">
-    <b id="mtitle">Turn off?</b>
-    <p id="mtext">Type <code>off</code> to confirm.</p>
-    <input id="minput" autocomplete="off" spellcheck="false" placeholder="type off">
-    <div class="mbtns"><button class="ghost" id="mcancel">Cancel</button><button class="danger" id="mok" disabled>Turn off</button></div>
+    <b id="mtitle"></b>
+    <p id="mtext"></p>
+    <input id="minput" autocomplete="off" spellcheck="false">
+    <div class="mbtns"><button class="ghost" id="mcancel">Cancel</button><button id="mok" disabled></button></div>
   </div>
 </div>
 <div class="modal" id="umodal" hidden>

@@ -1,8 +1,8 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
 let API = null;
-const S = { info: null, cfg: null, st: null, starting: 0 };
+const S = { info: null, cfg: null, st: null, starting: { video: 0, voice: 0 } };
+const PART = { video: { key: "video_on", name: "camera" }, voice: { key: "voice_on", name: "voice" } };
 
 function toast(msg, ms = 2600) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -11,77 +11,86 @@ function toast(msg, ms = 2600) {
 
 function setCfg(key, value) { S.cfg[key] = value; API.set(key, value); }
 
-// ------------------------------------------------------------ tiles
-function tiles(el, list, key) {
+// ------------------------------------------------------------ choices
+function pills(el, list, key, after) {
   el.innerHTML = "";
   for (const f of list) {
     const b = document.createElement("button");
-    b.className = "tile" + (S.cfg[key] === f.id ? " sel" : "");
-    b.innerHTML = `<b>${f.name}</b><span>${f.desc}</span>`;
-    b.onclick = () => { setCfg(key, f.id); tiles(el, list, key); };
+    b.textContent = f.name; b.title = f.desc;
+    b.className = S.cfg[key] === f.id ? "sel" : "";
+    b.onclick = () => { setCfg(key, f.id); pills(el, list, key, after); after && after(); };
     el.appendChild(b);
   }
 }
 
 function options(sel, list, value, emptyLabel) {
   sel.innerHTML = "";
-  if (!list.length) { const o = new Option(emptyLabel, ""); sel.add(o); return; }
+  if (!list.length) { sel.add(new Option(emptyLabel, "")); return; }
   for (const n of list) sel.add(new Option(n, n));
   sel.value = list.includes(value) ? value : list[0];
 }
 
-function segs() {
-  $$("#level button").forEach(b => { b.classList.toggle("sel", b.dataset.v === S.cfg.level); b.onclick = () => { setCfg("level", b.dataset.v); segs(); }; });
-  $$("#colors button").forEach(b => { b.classList.toggle("sel", b.dataset.v === S.cfg.ascii_color); b.onclick = () => { setCfg("ascii_color", b.dataset.v); segs(); }; });
+const UNIT = { pixelate: "blocks", shatter: "shards" };
+function detailUI() {
+  const eff = S.cfg.video_filter, d = S.info.detail[eff], box = $("#detail");
+  box.hidden = !d;
+  if (!d) return;
+  const sl = $("#dslider"), cur = (S.cfg.detail || {})[eff] ?? d.default;
+  sl.min = d.min; sl.max = d.max; sl.value = cur;
+  sl.title = "Fewer is harder to recognise";
+  const label = () => { $("#dval").textContent = `${sl.value} ${UNIT[eff] || "columns"}`; $("#dreset").hidden = +sl.value === d.default; };
+  label();
+  sl.oninput = label;
+  sl.onchange = () => { S.cfg.detail = Object.assign({}, S.cfg.detail, { [eff]: +sl.value }); API.set_detail(eff, +sl.value); label(); };
+  $("#dreset").onclick = () => { const x = Object.assign({}, S.cfg.detail); delete x[eff]; S.cfg.detail = x; API.set_detail(eff, null); detailUI(); };
 }
 
-// ------------------------------------------------------------ off confirmation
-function confirmOff(part) {
-  const what = { video: "camera disguise", voice: "voice disguise", all: "One Click OpSec" }[part];
-  $("#mtitle").textContent = `Turn off ${what}?`;
-  $("#mtext").innerHTML = part === "all"
-    ? "Discord will show <i>Camera protected</i> and hear silence until you turn it on again. Type <code>off</code> to confirm."
-    : `Type <code>off</code> to confirm.`;
-  const inp = $("#minput"), ok = $("#mok");
-  inp.value = ""; inp.placeholder = "type off"; ok.disabled = true;
-  ok.textContent = "Turn off"; ok.className = "danger";
+// ------------------------------------------------------------ typed confirmations
+function confirmTyped({ title, text, word, ok, cls, run }) {
+  $("#mtitle").textContent = title;
+  $("#mtext").innerHTML = `${text} Type <code>${word}</code> to confirm.`;
+  const inp = $("#minput"), btn = $("#mok");
+  inp.value = ""; inp.placeholder = "type " + word;
+  btn.textContent = ok; btn.className = cls; btn.disabled = true;
   $("#modal").hidden = false;
   setTimeout(() => inp.focus(), 30);
-  inp.oninput = () => { ok.disabled = inp.value.trim().toLowerCase() !== "off"; };
-  inp.onkeydown = (e) => { if (e.key === "Enter" && !ok.disabled) ok.click(); if (e.key === "Escape") $("#mcancel").click(); };
+  const valid = () => inp.value.trim().toLowerCase().split(/\s+/).join(" ") === word;
+  inp.oninput = () => { btn.disabled = !valid(); };
+  inp.onkeydown = (e) => { if (e.key === "Enter" && valid()) btn.click(); if (e.key === "Escape") $("#mcancel").click(); };
   $("#mcancel").onclick = () => { $("#modal").hidden = true; };
-  ok.onclick = async () => {
-    const done = await API.turn_off(part, inp.value);
-    $("#modal").hidden = true;
-    if (done) {
-      if (part !== "voice") S.cfg.video_on = false;
-      if (part !== "video") S.cfg.voice_on = false;
-      toast(part === "all" ? "Turning off…" : `Turned off ${what}`);
-    }
-  };
+  btn.onclick = async () => { if (!valid()) return; $("#modal").hidden = true; await run(inp.value); };
 }
 
-// ------------------------------------------------------------ restore after a kill-switch trip
-function confirmRestore() {
-  $("#mtitle").textContent = "Turn your webcam and mic back on?";
-  $("#mtext").innerHTML = "The kill switch switched them off because OpSec stopped unexpectedly. "
-    + "This switches them back on and restarts the disguise. Type <code>turn on</code> to confirm.";
-  const inp = $("#minput"), ok = $("#mok");
-  inp.value = ""; inp.placeholder = "type turn on"; ok.disabled = true;
-  ok.textContent = "Turn on"; ok.className = "primary";
-  $("#modal").hidden = false;
-  setTimeout(() => inp.focus(), 30);
-  const valid = () => inp.value.trim().toLowerCase().split(/\s+/).join(" ") === "turn on";
-  inp.oninput = () => { ok.disabled = !valid(); };
-  inp.onkeydown = (e) => { if (e.key === "Enter" && !ok.disabled) ok.click(); if (e.key === "Escape") $("#mcancel").click(); };
-  $("#mcancel").onclick = () => { $("#modal").hidden = true; };
-  ok.onclick = async () => {
-    $("#modal").hidden = true;
-    S.starting = Date.now(); render();
-    const r = await API.restore(inp.value);
-    if (r === "cancelled") { S.starting = 0; toast("Windows didn't give permission, so the kill switch stays on"); }
-    else toast("Switching your webcam and mic back on…");
-  };
+function askOff(part) {
+  confirmTyped({
+    title: `Turn off the ${PART[part].name} disguise?`,
+    text: part === "video" ? "Discord will show a black “Camera protected” picture until you turn it on again."
+                           : "Discord will hear silence until you turn it on again.",
+    word: "turn off", ok: "Turn off", cls: "danger",
+    run: async (typed) => {
+      if (await API.turn_off(part, typed)) { S.cfg[PART[part].key] = false; toast(`${part === "video" ? "Camera" : "Voice"} disguise off`); }
+      else toast("Not turned off: type “turn off” exactly");
+    },
+  });
+}
+
+function askRestore(part) {
+  confirmTyped({
+    title: `Turn your ${part === "video" ? "webcam" : "microphone"} back on?`,
+    text: "The kill switch switched it off because the disguise stopped unexpectedly. This switches it back on and restarts the disguise.",
+    word: "turn on", ok: "Turn on", cls: "primary",
+    run: async (typed) => {
+      S.starting[part] = Date.now(); render();
+      const r = await API.restore(typed);
+      if (r === "cancelled") { S.starting[part] = 0; toast("Windows didn't give permission, so it stays switched off"); }
+    },
+  });
+}
+
+async function turnOn(part) {
+  S.starting[part] = Date.now(); S.cfg[PART[part].key] = true; render();
+  const r = await API.turn_on([part]);
+  if (r === "cancelled") { S.starting[part] = 0; S.cfg[PART[part].key] = false; toast("Windows didn't give permission, so it stays off"); }
 }
 
 // ------------------------------------------------------------ updates (changelog first)
@@ -112,7 +121,7 @@ function showUpdate(u) {
   $("#umodal").hidden = false;
   $("#ucancel").onclick = () => { $("#umodal").hidden = true; };
   ok.onclick = async () => {
-    if (S.st && S.st.guard) { $("#uerr").textContent = "Turn OpSec off first (type “off”): updating would stop your protection."; $("#uerr").hidden = false; return; }
+    if (S.st && S.st.guard) { $("#uerr").textContent = "Turn the camera and voice off first (type “turn off”): updating would stop your protection."; $("#uerr").hidden = false; return; }
     ok.disabled = true; ok.textContent = "Updating…"; $("#ubar").hidden = false;
     await API.update_install();
     const tick = async () => {
@@ -135,78 +144,64 @@ async function pollUpdate(n = 0) {
   }
 }
 
-async function turnOn(parts) {
-  S.starting = Date.now();
-  render();
-  const r = await API.turn_on(parts);
-  if (r === "cancelled") { S.starting = 0; toast("Windows didn't give permission, so OpSec is still off"); }
-  parts.forEach(p => S.cfg[p + "_on"] = true);
-}
-
 // ------------------------------------------------------------ status
-function render() {
-  const st = S.st || {};
-  const g = st.guard;
-  const tripped = st.tripped || [];
-  const on = !!g && g.phase === "on";
-  const setup = !!g && g.phase === "setup";
-  if (g) S.starting = 0;
-  const starting = !g && S.starting && Date.now() - S.starting < 120000;
-  const chip = $("#chip");
-  chip.className = "chip" + (tripped.length ? " bad" : on ? " on" : (setup || starting) ? " busy" : "");
-  chip.querySelector("span").textContent = tripped.length ? "KILL SWITCH" : on ? "PROTECTED" : (setup || starting) ? "STARTING" : "OFF";
-
-  const big = $("#bigbtn"), txt = $("#bigtxt");
-  big.className = "bigbtn" + (tripped.length ? " bad" : on ? " locked" : (setup || starting) ? " busy" : "");
-  txt.textContent = tripped.length ? "Turn back on…" : on ? "OpSec is on" : (setup || starting) ? "Starting…" : "Turn on OpSec";
-  $("#ptitle").textContent = tripped.length ? "Your webcam and mic are switched off"
-    : on ? "Locked until you restart the PC" : setup ? (g.message || "Setting up…") : starting ? "Waiting for Windows permission…" : "Off";
-  $("#psub").textContent = tripped.length
-    ? `OpSec's ${tripped.map(t => t === "video" ? "camera" : "voice").join(" and ")} stopped unexpectedly, so Windows switched the real device off. Click the button and type “turn on” to get it back, or restart your PC.`
-    : on ? "Your real face and voice never reach Discord. To stop early, use Turn off and type “off”."
-    : "One click hides your face and voice in Discord. It stays on until you restart the PC or type “off”.";
-  $("#offall").hidden = !on;
-
-  // camera card
-  const v = st.video, vOn = on && S.cfg.video_on;
-  $("#vsw").classList.toggle("on", vOn);
-  const vs = $("#vstat");
-  const failed = (g && g.failed) || {};
-  if (tripped.includes("video")) { vs.textContent = "Kill switch tripped: webcam switched off"; vs.className = "bad"; }
-  else if (vOn && failed.video) { vs.textContent = "Couldn't start the camera disguise (" + failed.video + ")"; vs.className = "warn"; }
-  else if (vOn && v && v.error) { vs.textContent = v.error; vs.className = "warn"; }
-  else if (vOn && v) { vs.textContent = v.watching ? `Protected · Discord is watching · ${v.fps} fps` : "Protected · ready for Discord"; vs.className = "on"; }
-  else if (vOn) { vs.textContent = "Starting…"; vs.className = ""; }
-  else { vs.textContent = S.cfg.video_on ? "Off until you turn OpSec on" : "Off"; vs.className = ""; }
-
-  // voice card
-  const a = st.voice, aOn = on && S.cfg.voice_on;
-  $("#asw").classList.toggle("on", aOn);
-  const as = $("#astat");
-  if (tripped.includes("voice")) { as.textContent = "Kill switch tripped: microphone switched off"; as.className = "bad"; }
-  else if (aOn && failed.voice) { as.textContent = "Couldn't start the voice disguise (" + failed.voice + ")"; as.className = "warn"; }
-  else if (aOn && a && a.error) { as.textContent = a.error; as.className = "warn"; }
-  else if (aOn && a) { as.textContent = `Protected · ${a.mic || "microphone"}`; as.className = "on"; }
-  else if (aOn) { as.textContent = "Starting…"; as.className = ""; }
-  else { as.textContent = S.cfg.voice_on ? "Off until you turn OpSec on" : "Off"; as.className = ""; }
-  const lvl = a ? a.level : 0;
-  $("#meter").style.width = Math.round(lvl * 100) + "%";
-  $(".meter").classList.toggle("shut", !(a && a.gate_open));
-
-  // preview
-  const pv = $("#preview");
-  if (st.preview) { $("#pimg").src = st.preview; pv.classList.add("live"); }
-  else { pv.classList.remove("live"); $("#pcardsub").textContent = tripped.includes("video") ? "Kill switch tripped: your webcam is switched off" : on ? "Starting the disguise…" : "This is what Discord sees while OpSec is off"; }
+function partState(part) {
+  const st = S.st || {}, g = st.guard, tripped = st.tripped || [];
+  const want = S.cfg[PART[part].key];
+  const run = st[part];
+  if (tripped.includes(part)) return "tripped";
+  if (g && g.phase === "on" && want) return run ? "on" : "starting";
+  if (S.starting[part] && Date.now() - S.starting[part] < 120000) return "starting";
+  return "off";
 }
 
-function setupNote() {
-  const i = S.info, el = $("#setup");
-  const need = [];
+function render() {
+  const st = S.st || {}, g = st.guard, failed = (g && g.failed) || {};
+  for (const part of ["video", "voice"]) {
+    const ps = partState(part);
+    if (ps === "on" || ps === "tripped" || (ps === "off" && !S.cfg[PART[part].key])) S.starting[part] = 0;
+    const card = $(part === "video" ? "#vcard" : "#acard");
+    const pow = $(part === "video" ? "#vpow" : "#apow");
+    const stat = $(part === "video" ? "#vstat" : "#astat");
+    card.className = "card" + (ps === "on" ? " on" : ps === "tripped" ? " bad" : "");
+    pow.className = "power" + (ps === "on" ? " on" : ps === "starting" ? " busy" : "");
+    pow.querySelector("span").textContent = ps === "on" ? "On" : ps === "starting" ? "Starting" : "Off";
+    pow.disabled = ps === "tripped";
+    $(part === "video" ? "#vkill" : "#akill").hidden = ps !== "tripped";
+    const run = st[part];
+    let text = "Off", cls = "";
+    if (ps === "tripped") { text = "Kill switch tripped"; cls = "bad"; }
+    else if (ps === "starting") {
+      text = g && g.phase === "setup" ? (g.message || "Setting up…") : g && g.message && g.message !== "Protected" ? g.message : g ? "Starting…" : "Waiting for Windows permission…";
+    }
+    else if (ps === "on" && failed[part]) { text = "Couldn't start (" + failed[part] + ")"; cls = "warn"; }
+    else if (ps === "on" && run && run.error) { text = run.error; cls = "warn"; }
+    else if (ps === "on" && part === "video") { text = run.watching ? `On · Discord is watching · ${run.fps} fps` : "On · ready for Discord"; cls = "on"; }
+    else if (ps === "on") { text = `On · ${run.mic || "microphone"}`; cls = "on"; }
+    stat.textContent = text; stat.className = cls;
+  }
+  // preview
+  const pv = $("#preview"), vps = partState("video");
+  if (st.preview && vps === "on") { $("#pimg").src = st.preview; pv.classList.add("live"); }
+  else {
+    pv.classList.remove("live");
+    $("#pcardsub").textContent = vps === "tripped" ? "Kill switch: webcam switched off" : vps === "starting" ? "Starting…" : "Camera off";
+  }
+  // voice meter
+  const a = st.voice;
+  $("#meter").style.width = Math.round((a && partState("voice") === "on" ? a.level : 0) * 100) + "%";
+  $("#meterbox").classList.toggle("shut", !(a && a.gate_open));
+}
+
+function footer() {
+  const i = S.info, need = [];
   if (!i.camera_installed) need.push("One Click OpSec Camera");
-  if (!i.cable) need.push('VB-CABLE, a free virtual microphone by VB-Audio (by turning on you accept its <a id="lic">licence</a>)');
-  el.innerHTML = !i.win11 ? "One Click OpSec Camera needs Windows 11. Voice disguise works on Windows 10 too."
-    : need.length ? "The first time you turn on, OpSec installs " + need.join(" and ") + ". Windows asks for permission once." : "";
-  const lic = $("#lic"); if (lic) lic.onclick = () => API.open_url("https://vb-audio.com/Services/licensing.htm");
+  if (!i.cable) need.push('VB-CABLE (a free virtual microphone by VB-Audio; turning voice on accepts its <a href="#" id="lic">licence</a>)');
+  let html = 'In Discord: <b>Camera</b> → One Click OpSec Camera &nbsp;·&nbsp; <b>Input device</b> → CABLE Output';
+  if (!i.win11) html += "<br>The camera needs Windows 11. Voice works on Windows 10 too.";
+  else if (need.length) html += "<br>The first time, OpSec installs " + need.join(" and ") + ".";
+  $("#foot").innerHTML = html;
+  const lic = $("#lic"); if (lic) lic.onclick = (e) => { e.preventDefault(); API.open_url("https://vb-audio.com/Services/licensing.htm"); };
 }
 
 async function poll() {
@@ -217,47 +212,37 @@ async function poll() {
   }
 }
 
+function onPower(part) {
+  const ps = partState(part);
+  if (ps === "tripped") return askRestore(part);
+  if (ps === "on" || (ps === "starting" && S.st && S.st.guard)) return askOff(part);
+  if (ps === "off") turnOn(part);
+}
+
 async function start() {
   API = window.pywebview.api;
   S.info = await API.init();
-  pollUpdate();
   S.cfg = S.info.cfg;
-  tiles($("#vtiles"), S.info.video_filters, "video_filter");
-  tiles($("#atiles"), S.info.voice_filters, "voice_filter");
+  pollUpdate();
+  pills($("#vpills"), S.info.video_filters, "video_filter", detailUI);
+  pills($("#apills"), S.info.voice_filters, "voice_filter");
+  detailUI();
   options($("#camsel"), S.info.cameras, S.cfg.camera, "No webcam found");
   options($("#micsel"), S.info.mics, S.cfg.mic, "Default microphone");
   $("#camsel").onchange = (e) => setCfg("camera", e.target.value);
   $("#micsel").onchange = (e) => setCfg("mic", e.target.value);
-  $("#gate").value = S.cfg.gate; $("#gate").oninput = (e) => setCfg("gate", +e.target.value);
   $("#monitor").checked = S.cfg.monitor; $("#monitor").onchange = (e) => setCfg("monitor", e.target.checked);
-  segs();
-  setupNote();
-
-  $("#bigbtn").onclick = () => {
-    const st = S.st || {};
-    if ((st.tripped || []).length) { if (!S.starting) confirmRestore(); return; }
-    if (st.guard || S.starting) return;
-    const parts = [];
-    if (S.cfg.video_on) parts.push("video");
-    if (S.cfg.voice_on) parts.push("voice");
-    turnOn(parts.length ? parts : ["video", "voice"]);
-  };
-  $("#offall").onclick = () => confirmOff("all");
-  $("#vsw").onclick = () => {
-    const on = S.st && S.st.guard && S.cfg.video_on;
-    if (on) confirmOff("video"); else turnOn(["video"]);
-  };
-  $("#asw").onclick = () => {
-    const on = S.st && S.st.guard && S.cfg.voice_on;
-    if (on) confirmOff("voice"); else turnOn(["voice"]);
-  };
-
+  footer();
+  $("#vpow").onclick = () => onPower("video");
+  $("#apow").onclick = () => onPower("voice");
+  $("#vback").onclick = () => askRestore("video");
+  $("#aback").onclick = () => askRestore("voice");
   $("#drag").addEventListener("mousedown", (e) => { if (e.button === 0 && e.detail === 1) API.win_drag(); });
   $("#drag").addEventListener("dblclick", () => API.win_max());
   $("#wmin").onclick = () => API.win_min();
   $("#wmax").onclick = () => API.win_max();
   $("#wclose").onclick = () => API.win_close();
-  setInterval(async () => { try { Object.assign(S.info, await API.devices()); setupNote(); } catch (e) { } }, 8000);
+  setInterval(async () => { try { Object.assign(S.info, await API.devices()); footer(); } catch (e) { } }, 8000);
   poll();
 }
 window.addEventListener("pywebviewready", start);

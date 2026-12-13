@@ -281,19 +281,7 @@ def run_guard(cfg_path):
     cfg = settings.get()
     report("Setting up One Click OpSec Camera…")
     cam_ok = ensure_camera()
-    cable_ok = True
-    if cfg["voice_on"]:
-        try:
-            defaults = None
-            try:
-                import audiodefault
-                defaults = audiodefault.get_defaults()
-            except Exception as e:
-                log(f"reading default devices: {e}")
-            cable_ok = ensure_cable(report, defaults)
-        except Exception as e:
-            log(f"VB-CABLE setup failed: {e}")
-            cable_ok = False
+    cable_ok = _setup_cable(report) if cfg["voice_on"] else cable_installed()
     log(f"setup: camera {cam_ok}, cable {cable_ok}")
     state.lock_down()                      # after setup: admins write, everyone reads
 
@@ -316,12 +304,45 @@ def run_guard(cfg_path):
     return 0
 
 
+def _setup_cable(report):
+    """Install VB-CABLE if needed (keeping the user's default devices). True when it's there."""
+    try:
+        defaults = None
+        try:
+            import audiodefault
+            defaults = audiodefault.get_defaults()
+        except Exception as e:
+            log(f"reading default devices: {e}")
+        return ensure_cable(report, defaults)
+    except Exception as e:
+        log(f"VB-CABLE setup failed: {e}")
+        return False
+
+
+_late = {"cable": None}         # VB-CABLE result when voice is turned on after the guard started
+
+
 def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_ok, t_ids_box):
     """One pass of the supervision loop. Returns True when the guard should exit."""
     import devices
     if True:
         cfg = settings.get()
         want = {"video": cfg["video_on"], "voice": cfg["voice_on"]}
+        if _late["cable"] is not None:
+            cable_ok = _late["cable"]
+        if want["voice"] and not cable_ok and not _late.get("busy") and _late.get("tried") is not True:
+            # voice turned on while only the camera was running: set up VB-CABLE on the side,
+            # so the camera stays supervised meanwhile
+            import threading
+            _late.update(tried=True, busy=True, msg="Setting up VB-CABLE…")
+            log("voice turned on later: setting up VB-CABLE")
+
+            def setup():
+                ok = _setup_cable(lambda m: _late.__setitem__("msg", m))
+                _late.update(cable=ok, busy=False, msg=None)
+            threading.Thread(target=setup, daemon=True).start()
+        if not want["voice"]:
+            _late["tried"] = False
         r = state.read("rearm").get("t", 0)
         if r > t_ids_box[1]:
             t_ids_box[1] = r
@@ -352,6 +373,8 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
             c_id, m_id = devices.pnp_ids(cam, mic)
             ids["video"] = c_id or ids["video"]
             ids["voice"] = m_id or ids["voice"]
+        if want["voice"] and not cable_ok and _late.get("busy"):
+            want = dict(want, voice=False)          # start the voice worker once VB-CABLE is ready
         for kind, w in workers.items():
             if w.tripped:
                 continue
@@ -368,7 +391,9 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
                 except Exception:
                     pass
                 kill.trip([ids[kind]], f"{kind} {why}")
-        msg = "Protected" if not tripped else "Kill switch tripped: restart your PC"
+        msg = "Protected" if not tripped else "Kill switch tripped"
+        if _late.get("busy") and _late.get("msg"):
+            msg = _late["msg"]
         if not cam_ok:
             msg = "One Click OpSec Camera could not be installed"
         failed = {k: w.failed for k, w in workers.items() if w.failed}

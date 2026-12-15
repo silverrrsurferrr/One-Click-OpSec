@@ -64,7 +64,7 @@ function confirmTyped({ title, text, word, ok, cls, run }) {
 function askOff(part) {
   confirmTyped({
     title: `Turn off the ${PART[part].name} disguise?`,
-    text: part === "video" ? "Discord will show a black “Camera protected” picture until you turn it on again."
+    text: part === "video" ? "One Click OpSec Camera goes away and apps can use your <b>real webcam</b> again. Stop your video in Discord first."
                            : "Discord will hear silence until you turn it on again.",
     word: "turn off", ok: "Turn off", cls: "danger",
     run: async (typed) => {

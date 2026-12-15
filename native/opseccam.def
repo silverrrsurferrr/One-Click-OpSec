@@ -6,4 +6,5 @@ EXPORTS
     DllUnregisterServer PRIVATE
     OPSEC_Install
     OPSEC_Uninstall
+    OPSEC_BootCleanup
     OPSEC_Version

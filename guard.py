@@ -1,14 +1,15 @@
 """The guard: the one part of One Click OpSec that runs as administrator.
 
 Started by "Turn on" (one UAC prompt). It:
-1. finishes setup if needed: installs One Click OpSec Camera, and VB-CABLE for the voice
+1. adds One Click OpSec Camera to Windows (and takes it out again when the camera is turned
+   off), and installs VB-CABLE for the voice
    (downloaded from vb-audio.com, signature checked, installed silently);
 2. runs the camera and voice workers and watches their heartbeats;
 3. is the kill switch: if a worker crashes, is killed or freezes, it switches the real
    webcam (or microphone) off in Windows until the next restart, so no app can fall back
    to it. A Windows task started at the next boot switches them back on.
 
-Turning a part off on purpose (typing "off" in the window) stops its worker without
+Turning a part off on purpose (typing "turn off" in the window) stops its worker without
 tripping anything. When both parts are off, the guard exits.
 """
 import os
@@ -27,6 +28,7 @@ NO_WINDOW = 0x08000000
 GRACE = 30.0            # seconds a new worker has to report in
 TIMEOUT = 3.0           # heartbeat older than this = frozen
 RESTORE_TASK = "One Click OpSec Restore"
+CLEANUP_TASK = "One Click OpSec Camera Cleanup"     # the name is also in native/opseccam.cpp
 VB_PAGE = "https://vb-audio.com/Cable/"
 VB_FALLBACK = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
 VB_SIGNER = "BUREL VINCENT"
@@ -51,16 +53,41 @@ def run(cmd, timeout=60):
 
 # ---------------------------------------------------------------- setup
 
+# One Click OpSec Camera is in Windows' camera list only while the camera disguise is on. Windows
+# lists it before the real webcam, so left behind it would block apps that open the first camera.
+# If the guard is killed it stays (fail closed) until the next restart, when a task removes it.
+
 def ensure_camera():
     import opseccam
-    if opseccam.installed() and not opseccam.needs_update():
-        return True
-    log("installing One Click OpSec Camera")
+    ok = opseccam.installed() and not opseccam.needs_update()
+    if not ok:
+        log("adding One Click OpSec Camera")
+        try:
+            ok = opseccam.elevated_install() == 0
+        except Exception as e:
+            log(f"adding the camera failed: {e}")
+    if ok:
+        rundll = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "rundll32.exe")
+        code, out = run(["schtasks", "/create", "/tn", CLEANUP_TASK, "/sc", "onstart", "/ru", "SYSTEM", "/rl", "HIGHEST",
+                         "/f", "/tr", f'{rundll} "{opseccam.INSTALLED_DLL}",OPSEC_BootCleanup'])
+        if code:
+            log(f"cleanup task: {code} {out.strip()[:200]}")
+    return ok
+
+
+def remove_camera():
+    """Take the camera out of Windows again. True when it's gone."""
+    import opseccam
     try:
-        return opseccam.elevated_install() == 0
+        if opseccam.installed():
+            log(f"removing One Click OpSec Camera: {opseccam.elevated_remove()}")
+        gone = not opseccam.installed()
     except Exception as e:
-        log(f"camera install failed: {e}")
-        return False
+        log(f"removing the camera failed: {e}")
+        gone = False
+    if gone:
+        run(["schtasks", "/delete", "/tn", CLEANUP_TASK, "/f"])
+    return gone
 
 
 def cable_installed():
@@ -280,7 +307,7 @@ def run_guard(cfg_path):
     settings = state.Settings(cfg_path)
     cfg = settings.get()
     report("Starting…")
-    cam_ok = ensure_camera()
+    _cam["ok"] = cam_ok = ensure_camera() if cfg["video_on"] else not remove_camera()
     cable_ok = _setup_cable(report) if cfg["voice_on"] else cable_installed()
     log(f"setup: camera {cam_ok}, cable {cable_ok}")
     state.lock_down()                      # after setup: admins write, everyone reads
@@ -293,7 +320,7 @@ def run_guard(cfg_path):
     t_ids_box = [0.0, time.time()]          # [last device-id refresh, last re-arm handled]
     while True:
         try:
-            if _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_ok, t_ids_box):
+            if _supervise_once(settings, workers, ids, tripped, kill, boot, cable_ok, t_ids_box):
                 break
         except Exception:
             import traceback
@@ -323,7 +350,10 @@ _ids_busy = {"v": False}
 _late = {"cable": None}         # VB-CABLE result when voice is turned on after the guard started
 
 
-def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_ok, t_ids_box):
+_cam = {"ok": False, "want": None}      # is One Click OpSec Camera in Windows; last wanted state
+
+
+def _supervise_once(settings, workers, ids, tripped, kill, boot, cable_ok, t_ids_box):
     """One pass of the supervision loop. Returns True when the guard should exit."""
     import devices
     if True:
@@ -358,6 +388,7 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
         if not any(want.values()):
             for w in workers.values():
                 w.stop()
+            remove_camera()
             state.write("guard", phase="off", message="Turned off", boot=boot, tripped=tripped)
             log("both parts turned off: guard exiting")
             return True
@@ -389,6 +420,9 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
             threading.Thread(target=refresh, daemon=True).start()
         if want["voice"] and not cable_ok and _late.get("busy"):
             want = dict(want, voice=False)          # start the voice worker once VB-CABLE is ready
+        if want["video"] and not _cam["ok"] and _cam["want"] is not True:
+            _cam["ok"] = ensure_camera()        # camera turned on while only the voice was running
+        _cam["want"] = want["video"]
         for kind, w in workers.items():
             if w.tripped:
                 continue
@@ -396,6 +430,8 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
                 w.start()
             elif not want[kind] and w.proc is not None:
                 w.stop()
+                if kind == "video":
+                    _cam["ok"] = not remove_camera()
             why = w.problem() if want[kind] else None
             if why:
                 w.tripped = True
@@ -408,9 +444,9 @@ def _supervise_once(settings, workers, ids, tripped, kill, boot, cam_ok, cable_o
         msg = "Protected" if not tripped else "Kill switch tripped"
         if _late.get("busy") and _late.get("msg"):
             msg = _late["msg"]
-        if not cam_ok:
-            msg = "One Click OpSec Camera could not be installed"
+        if want["video"] and not _cam["ok"]:
+            msg = "One Click OpSec Camera could not be added"
         failed = {k: w.failed for k, w in workers.items() if w.failed}
         state.write("guard", phase="on", message=msg, boot=boot, tripped=tripped,
-                    camera_ok=cam_ok, cable_ok=cable_ok, ids=ids, want=want, failed=failed)
+                    camera_ok=_cam["ok"], cable_ok=cable_ok, ids=ids, want=want, failed=failed)
     return False

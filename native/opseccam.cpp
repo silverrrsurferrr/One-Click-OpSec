@@ -969,4 +969,21 @@ extern "C" __declspec(dllexport) HRESULT __stdcall OPSEC_Uninstall() {
     return FAILED(hr) ? hr : hr2;
 }
 
+// rundll32 entry, run once by a SYSTEM task at the next start of Windows: if the PC was restarted
+// while the camera was on, OpSec is now off, so its camera must not stay in front of the real one.
+extern "C" __declspec(dllexport) void CALLBACK OPSEC_BootCleanup(HWND, HINSTANCE, LPSTR, int) {
+    Log("boot cleanup");
+    for (int i = 0; i < 10; i++) {
+        HANDLE guard = OpenMutexW(SYNCHRONIZE, FALSE, L"Global\\OneClickOpSecGuard");
+        if (guard) {                       // already turned on again: leave the camera alone
+            CloseHandle(guard);
+            Log("boot cleanup: OpSec is on, nothing to do");
+            return;                        // the guard owns the task from here
+        }
+        if (SUCCEEDED(OPSEC_Uninstall())) break;
+        Sleep(3000);                       // the camera service may not be ready yet
+    }
+    WinExec("schtasks.exe /delete /tn \"One Click OpSec Camera Cleanup\" /f", SW_HIDE);
+}
+
 extern "C" __declspec(dllexport) DWORD __stdcall OPSEC_Version() { return VERSION; }

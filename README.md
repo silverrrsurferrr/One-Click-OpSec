@@ -78,7 +78,7 @@ In testing, 60 Hz mains hum dropped by about 40 dB, to below the noise floor, an
 ### Kill switch and fail-closed camera
 Windows lets several apps share a webcam, so simply "holding" the camera can't stop Discord from opening it. One Click OpSec protects you in two layers instead:
 
-1. **One Click OpSec Camera** is a real Windows camera that Discord picks. It only ever shows disguised frames; if they stop for more than half a second, it shows a black **Camera protected** card.
+1. **One Click OpSec Camera** is a real Windows camera that Discord picks. It only ever shows disguised frames; if they stop for more than half a second, it shows a black **Camera protected** card. It exists only while the camera disguise is on: turn it off (or restart the PC) and it disappears from Windows, so other apps get your real webcam as usual.
 2. **The kill switch** watches the camera and voice disguises. If either one crashes, stops or freezes while it's on, Windows **switches your real webcam or microphone off** within seconds. Discord can't fall back to them, even if you pick them by mistake.
 
 When that happens, the card turns red. Click **Turn back on…** and type **turn on**: your webcam or microphone comes back and the disguise restarts, **no restart needed**. (Restarting the PC also brings them back.)
@@ -94,7 +94,7 @@ When that happens, the card turns red. Click **Turn back on…** and type **turn
    - **Input device:** `CABLE Output (VB-Audio Virtual Cable)`
    - **Camera:** `One Click OpSec Camera`
 
-**The camera needs nothing extra.** One Click OpSec Camera is part of the app and is registered with Windows automatically the first time you turn the camera on.
+**The camera needs nothing extra.** One Click OpSec Camera is part of the app: it is added to Windows automatically when you turn the camera on and taken out again when you turn it off.
 
 **The voice is optional** and is the only part that adds something: the first time you turn the voice on, One Click OpSec downloads **[VB-CABLE](https://vb-audio.com/Cable/)**, a free virtual microphone by VB-Audio, straight from VB-Audio's website (its licence doesn't allow it to be bundled), and sets it up silently. Turning the voice on accepts VB-CABLE's licence. Your default microphone and speakers are put back the way they were afterwards.
 

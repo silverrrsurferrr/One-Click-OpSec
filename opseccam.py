@@ -111,17 +111,28 @@ def elevated_install():
     if not os.path.exists(src):
         return 2
     os.makedirs(INSTALL_DIR, exist_ok=True)
-    try:
-        shutil.copyfile(src, INSTALLED_DLL)
-    except PermissionError:
-        _service("stop")                  # the camera service has the old DLL loaded
-        time.sleep(1.5)
-        shutil.copyfile(src, INSTALLED_DLL)
-        _service("start")
+    if _sha(src) != _sha(INSTALLED_DLL):
+        try:
+            shutil.copyfile(src, INSTALLED_DLL)
+        except PermissionError:
+            _service("stop")              # the camera service has the old DLL loaded
+            time.sleep(1.5)
+            shutil.copyfile(src, INSTALLED_DLL)
+            _service("start")
     dll = ctypes.WinDLL(INSTALLED_DLL)
     dll.OPSEC_Install.restype = ctypes.c_long
     hr = dll.OPSEC_Install()
     return 0 if hr >= 0 else 3
+
+
+def elevated_remove():
+    """Runs as admin when the disguise is turned off: take the camera out of Windows' camera list, so
+    apps that open the first camera get the real one. The DLL stays for the next "On"."""
+    if not os.path.exists(INSTALLED_DLL):
+        return 0
+    dll = ctypes.WinDLL(INSTALLED_DLL)
+    dll.OPSEC_Uninstall.restype = ctypes.c_long
+    return 0 if dll.OPSEC_Uninstall() >= 0 else 3
 
 
 def elevated_uninstall():

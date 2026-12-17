@@ -23,6 +23,24 @@ def _arg(name):
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else None
 
 
+def _fresh_pages():
+    """Make the window load this version's own pages. WebView2 keeps cached copies per address, and
+    pywebview serves every app from one fixed port without cache headers, so after an update the old
+    version's pages could keep running. Returns a free port of our own; nothing is cached any more."""
+    import socket
+    from webview import http
+    plain = http.bottle.static_file
+
+    def static_file(*a, **k):
+        r = plain(*a, **k)
+        r.set_header("Cache-Control", "no-store")
+        return r
+    http.bottle.static_file = static_file
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def run_ui():
     import base64
     import threading
@@ -206,7 +224,7 @@ def run_ui():
                                 easy_drag=False, background_color="#050607")
     api._window = win
     win.events.shown += lambda: api._frame.attach()
-    webview.start(debug="--debug" in sys.argv, private_mode=False,
+    webview.start(debug="--debug" in sys.argv, private_mode=False, http_port=_fresh_pages(),
                   storage_path=os.path.join(config.DATA, "webview"))
     os._exit(0)
 

@@ -10,7 +10,7 @@ import sys
 
 APP_NAME = "One Click OpSec"
 APP_ID = "OneClickOpSec"
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 REPO = "silverrrsurferrr/One-Click-OpSec"
 RELEASE_ASSET = "One-Click-OpSec-Windows.zip"
 

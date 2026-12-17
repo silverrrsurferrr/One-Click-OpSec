@@ -202,7 +202,7 @@ def run_ui():
 
     api = Api()
     win = webview.create_window(config.APP_NAME, os.path.join(config.BASE, "ui", "index.html"), js_api=api,
-                                width=1120, height=740, min_size=(920, 640), frameless=True,
+                                **winframe.fit(1120, 740, 480, 420), frameless=True,
                                 easy_drag=False, background_color="#050607")
     api._window = win
     win.events.shown += lambda: api._frame.attach()

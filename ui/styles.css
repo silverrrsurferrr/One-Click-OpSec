@@ -126,3 +126,20 @@ footer b { color: var(--sub); font-weight: 600; }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 30px); opacity: 0; padding: 10px 16px; border-radius: 12px;
   background: #141819; border: 1px solid var(--line2); transition: .25s; pointer-events: none; z-index: 60; }
 .toast.show { transform: translate(-50%, 0); opacity: 1; }
+
+/* ------------------------------------------------------------ window resizing
+   The cards scroll when the window is too short, and stack when it is narrow. */
+main { overflow-y: auto; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-auto-rows: minmax(min-content, 1fr); }
+.card { min-width: 0; }
+.card > * { flex: none; }
+select { min-width: 0; max-width: 100%; }
+.name { white-space: nowrap; }
+.kill, .detail { flex-wrap: wrap; }
+.mbox { width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; }
+.ubox { width: 560px; }
+.notes { max-height: min(320px, 45vh); }
+.toast { max-width: calc(100vw - 32px); }
+@media (max-width: 800px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 12px; padding: 12px 12px 8px; }
+  .preview { width: 100%; max-width: 520px; align-self: center; }
+}
